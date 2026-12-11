@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsAotCompatible>true</IsAotCompatible>
     <PackageId>OpenMeteo.OmFiles.dotnet</PackageId>
-    <Version>0.1.0</Version>
+    <VersionPrefix>0.1.0</VersionPrefix>
     <Title>Open-Meteo OM file reader for .NET</Title>
     <Description>Pure C# reader for Open-Meteo OM files, locally or straight from the Open-Meteo open-data bucket via HTTP range requests. No native dependencies.</Description>
     <Authors>colinnuk</Authors>
