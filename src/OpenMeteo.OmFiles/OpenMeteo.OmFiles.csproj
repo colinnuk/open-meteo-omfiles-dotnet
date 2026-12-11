@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageId>OpenMeteo.OmFiles.dotnet</PackageId>
+    <Version>0.1.0</Version>
+    <Title>Open-Meteo OM file reader for .NET</Title>
+    <Description>Pure C# reader for Open-Meteo OM files, locally or straight from the Open-Meteo open-data bucket via HTTP range requests. No native dependencies.</Description>
+    <Authors>colinnuk</Authors>
+    <PackageTags>OpenMeteo, Weather, OM, omfiles, Meteorology, Forecast</PackageTags>
+    <!-- The decoder is a C# translation of GPL-2.0 code (om-file-format, incl. TurboPFor), so the package is GPL-2.0. -->
+    <PackageLicenseExpression>GPL-2.0-only</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/colinnuk/open-meteo-omfiles-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
