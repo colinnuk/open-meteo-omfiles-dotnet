@@ -1,0 +1,112 @@
+name: Package, create new release and push to NuGet
+
+# Run manually from the Actions tab. On main it bumps the latest release tag, creates a GitHub release for it
+# and publishes that version to nuget.org. On any other branch it publishes a prerelease and creates no tag.
+# Publishing uses NuGet trusted publishing (GitHub OIDC), so no API key is stored.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version part to increment from the latest release tag'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+jobs:
+  build:
+    permissions:
+      id-token: write
+      contents: write
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Set up .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: '10.x'
+
+    - name: Determine version
+      id: version
+      run: |
+        # Latest stable tag (x.y.z) by semantic order, falling back to 0.0.0
+        latest=$(git tag --list | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n1)
+        latest=${latest:-0.0.0}
+        IFS=. read -r major minor patch <<< "$latest"
+        case "${{ inputs.bump }}" in
+          major) major=$((major+1)); minor=0; patch=0 ;;
+          minor) minor=$((minor+1)); patch=0 ;;
+          *)     patch=$((patch+1)) ;;
+        esac
+        next="$major.$minor.$patch"
+
+        if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "package_version=$next" >> "$GITHUB_OUTPUT"
+        else
+          # Non-main branches publish a prerelease package and never tag
+          branch=$(echo "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9' '-' | sed 's/-*$//')
+          echo "release=false" >> "$GITHUB_OUTPUT"
+          echo "package_version=$next-$branch.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        fi
+        echo "assembly_version=$next.0" >> "$GITHUB_OUTPUT"
+        echo "Latest tag: $latest -> new version: $next"
+
+    - name: Fail early if the tag already exists
+      if: steps.version.outputs.release == 'true'
+      run: |
+        if git rev-parse -q --verify "refs/tags/${{ steps.version.outputs.package_version }}" > /dev/null; then
+          echo "Tag ${{ steps.version.outputs.package_version }} already exists"; exit 1
+        fi
+
+    - name: NuGet login (OIDC -> temp API key)
+      uses: NuGet/login@v1
+      id: login
+      with:
+        user: colinnuk
+
+    - name: Restore dependencies
+      run: dotnet restore OpenMeteo.OmFiles.sln
+
+    - name: Build
+      run: dotnet build OpenMeteo.OmFiles.sln --configuration Release --no-restore -p:Version=${{ steps.version.outputs.package_version }} -p:AssemblyVersion=${{ steps.version.outputs.assembly_version }}
+
+    - name: Run tests
+      run: dotnet test tests/OpenMeteo.OmFiles.Tests --filter "TestCategory!=Integration" --configuration Release --no-build --verbosity normal
+
+    - name: Package NuGet
+      run: dotnet pack src/OpenMeteo.OmFiles/OpenMeteo.OmFiles.csproj --configuration Release --no-build -o package -p:Version=${{ steps.version.outputs.package_version }}
+
+    # Tag first: if this fails (permissions, etc.) nothing has been published yet,
+    # so a retry computes the same version instead of leaving an untagged package on NuGet.
+    - name: Create release for tag
+      if: steps.version.outputs.release == 'true'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ steps.version.outputs.package_version }}
+      run: |
+        cat > release-notes.md <<EOF
+        [![NuGet](https://img.shields.io/badge/nuget-${VERSION}-blue.svg?logo=nuget)](https://www.nuget.org/packages/OpenMeteo.OmFiles.dotnet/${VERSION})
+
+        \`\`\`
+        dotnet add package OpenMeteo.OmFiles.dotnet --version ${VERSION}
+        \`\`\`
+
+        The NuGet package and its symbols package are attached below.
+        EOF
+        # --notes-file is the header; --generate-notes appends the changes since the previous release.
+        gh release create "$VERSION" package/*.nupkg package/*.snupkg \
+          --target "${{ github.sha }}" \
+          --title "OpenMeteo.OmFiles.dotnet $VERSION" \
+          --notes-file release-notes.md \
+          --generate-notes
+
+    - name: Push package to NuGet.org
+      run: dotnet nuget push "package/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
