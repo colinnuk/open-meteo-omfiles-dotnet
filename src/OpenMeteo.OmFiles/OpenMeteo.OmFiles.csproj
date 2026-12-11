@@ -14,8 +14,11 @@
     <!-- The decoder is a C# translation of GPL-2.0 code (om-file-format, incl. TurboPFor), so the package is GPL-2.0. -->
     <PackageLicenseExpression>GPL-2.0-only</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/colinnuk/open-meteo-omfiles-dotnet</PackageProjectUrl>
     <RepositoryUrl>https://github.com/colinnuk/open-meteo-omfiles-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 
   <ItemGroup>

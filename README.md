@@ -1,4 +1,9 @@
-# open-meteo-omfiles-dotnet
+# OpenMeteo.OmFiles.dotnet
+
+[![NuGet](https://img.shields.io/nuget/v/OpenMeteo.OmFiles.dotnet.svg?logo=nuget)](https://www.nuget.org/packages/OpenMeteo.OmFiles.dotnet)
+[![NuGet downloads](https://img.shields.io/nuget/dt/OpenMeteo.OmFiles.dotnet.svg)](https://www.nuget.org/packages/OpenMeteo.OmFiles.dotnet)
+[![CI](https://github.com/colinnuk/open-meteo-omfiles-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/colinnuk/open-meteo-omfiles-dotnet/actions/workflows/ci.yml)
+[![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](https://github.com/colinnuk/open-meteo-omfiles-dotnet/blob/main/LICENSE)
 
 A pure C# reader for [Open-Meteo](https://open-meteo.com) OM files, the chunked, compressed format behind the
 Open-Meteo API and its [open-data bucket on AWS](https://github.com/open-meteo/open-data). No native dependencies.
@@ -6,7 +11,23 @@ Open-Meteo API and its [open-data bucket on AWS](https://github.com/open-meteo/o
 Files can be read from disk, from memory, or straight from S3 with HTTP range requests. Only the chunks a read
 touches are fetched, so one location's time series from a 400 MB file costs a few KB.
 
-> **Status: experimental.**
+This is a .NET port of the reader in the reference implementation,
+[open-meteo/om-file-format](https://github.com/open-meteo/om-file-format), which defines the format and ships the
+official C, Swift, Python and Rust libraries. See [Reference implementation](#reference-implementation) below.
+
+> **Status: experimental.** The API may change before 1.0.
+
+## Installation
+
+The package is on NuGet as [OpenMeteo.OmFiles.dotnet](https://www.nuget.org/packages/OpenMeteo.OmFiles.dotnet):
+
+```powershell
+dotnet add package OpenMeteo.OmFiles.dotnet
+```
+
+It targets .NET 10 and is AOT-compatible.
+
+## Quick start
 
 ```csharp
 using OpenMeteo.OmFiles;
@@ -25,20 +46,39 @@ float[] block = await pm10.ReadAsync([100, 200], [50, 50]);         // rows 100.
 
 `ReadAsync(offset, count)` returns a row-major array (last dimension fastest) of shape `count`. Missing values are `NaN`.
 
+## API overview
+
+| Type | Purpose |
+|---|---|
+| `OmFileReader` | Opens a file: `OpenFileAsync(path)`, `OpenUrlAsync(uri, httpClient?)`, or `OpenAsync(backend)`. Exposes the `Root` variable. |
+| `OmVariable` | A node in the file's tree. `Name`, `DataType`, `Dimensions`, `Chunks`, `ChildCount`; `GetChildAsync(index or name)`; `ReadAsync(...)` for arrays; `ReadScalar<T>()` and `ReadString()` for attributes. |
+| `IOmFileBackend` | Where the bytes come from. Built in: `OmLocalFileBackend`, `OmMemoryBackend`, `OmHttpBackend`. Implement it for anything else (blob storage, a cache, ...). |
+| `OmFileException` | Thrown for malformed or truncated files. |
+
 ## What is supported
 
 - v3 files (spatial files, `data_spatial/...`) and legacy v1/v2 files (time series, `data/...`).
 - Float arrays compressed with `PFOR_DELTA2D_INT16`, the compression used by every Open-Meteo file sampled so far.
   Other compression types throw `NotSupportedException`.
 - Scalar attributes (`ReadScalar<T>()`, `ReadString()`).
-- Backends: `OmLocalFileBackend`, `OmMemoryBackend`, `OmHttpBackend`, or your own `IOmFileBackend`.
+- Reading only. Writing OM files is out of scope; use the reference implementation for that.
 
-## Correctness and performance
+## Reference implementation
 
-The decoder is a C# translation of the upstream [om-file-format](https://github.com/open-meteo/om-file-format)
-C library. During development it was checked bit-for-bit against that library on ~337 million values from v3 spatial
-files and a legacy v2 file. The tests pin golden checksums recorded from those verified regions, using a 1.5 MB
-CAMS Europe file committed under `tests/OpenMeteo.OmFiles.Tests/TestData`.
+[open-meteo/om-file-format](https://github.com/open-meteo/om-file-format) is the canonical specification and
+implementation of the OM format. This library's decoder (the TurboPFor bit unpacking, delta decoding and chunk
+layout logic) is a C# translation of that C code, and its behaviour is checked against it:
+
+- During development the reader was compared bit-for-bit with the C library on ~337 million values from v3 spatial
+  files and a legacy v2 file.
+- The tests pin golden checksums recorded from those verified regions, using a 1.5 MB CAMS Europe file committed under
+  [`tests/OpenMeteo.OmFiles.Tests/TestData`](https://github.com/colinnuk/open-meteo-omfiles-dotnet/tree/main/tests/OpenMeteo.OmFiles.Tests/TestData).
+
+If you find a file this library reads differently from om-file-format, please
+[open an issue](https://github.com/colinnuk/open-meteo-omfiles-dotnet/issues); the reference implementation is
+treated as correct.
+
+## Performance
 
 Compared with the C library called from .NET (BenchmarkDotNet, file in memory, one thread, .NET 10, x64 with AVX2):
 
@@ -48,7 +88,18 @@ Compared with the C library called from .NET (BenchmarkDotNet, file in memory, o
 | 50 x 50 region, not chunk-aligned | 7.8–8.5 µs | 6.2–6.3 µs |
 | One location's time series (legacy file) | 2.2 µs | 1.2–1.3 µs |
 
-Over the network, S3 latency (tens of ms) dwarfs decode time.
+Over the network, S3 latency (tens of ms) dwarfs decode time. The decoder has SIMD paths for x64 (SSE2) and arm64
+(AdvSimd) with a scalar fallback.
+
+## Building from source
+
+```powershell
+dotnet build -c Release
+dotnet test tests/OpenMeteo.OmFiles.Tests --filter "TestCategory!=Integration"   # fixture only, no network
+dotnet test tests/OpenMeteo.OmFiles.Tests                                        # plus live files from the bucket
+```
+
+Benchmarks and a file inspector:
 
 ```powershell
 dotnet run -c Release --project benchmarks/OpenMeteo.OmFiles.Benchmarks -- --filter *
@@ -57,15 +108,31 @@ dotnet run -c Release --project benchmarks/OpenMeteo.OmFiles.Benchmarks -- inspe
 
 Set `OM_BENCH_DATA` to a folder holding `gfs025.om` (any `data_spatial/ncep_gfs025/...` file) to benchmark a global grid too.
 
-## Tests
+### Releasing
 
-```powershell
-dotnet test tests/OpenMeteo.OmFiles.Tests --filter "TestCategory!=Integration"   # fixture only, no network
-dotnet test tests/OpenMeteo.OmFiles.Tests                                        # plus live files from the bucket
-```
+Releases are cut by running the **Package, create new release and push to NuGet** workflow
+([`package-push-nuget.yml`](https://github.com/colinnuk/open-meteo-omfiles-dotnet/blob/main/.github/workflows/package-push-nuget.yml))
+from the Actions tab, choosing `patch`, `minor` or `major`:
+
+- **On `main`** it bumps the latest `x.y.z` release tag by that part, builds and tests, creates a
+  [GitHub release](https://github.com/colinnuk/open-meteo-omfiles-dotnet/releases) for the new version (with generated
+  notes and the `.nupkg`/`.snupkg` attached), and publishes it to
+  [nuget.org](https://www.nuget.org/packages/OpenMeteo.OmFiles.dotnet).
+- **On any other branch** it publishes a prerelease such as `0.2.0-my-branch.42` to nuget.org and creates no tag or release.
+
+Publishing uses NuGet trusted publishing, so no API key is stored in the repository. The regular CI build packs the
+package as a check and attaches it to the run, but never publishes it.
 
 ## Licence
 
-GPL-2.0: the decoder is derived from om-file-format (including its TurboPFor code), which is GPL-2.0. See
-[THIRD-PARTY-NOTICES.md](src/OpenMeteo.OmFiles/THIRD-PARTY-NOTICES.md). OM data from Open-Meteo is licensed
-separately under CC BY 4.0; the test fixture is Open-Meteo data.
+GPL-2.0: the decoder is derived from [om-file-format](https://github.com/open-meteo/om-file-format) (including its
+TurboPFor code), which is GPL-2.0. See
+[THIRD-PARTY-NOTICES.md](https://github.com/colinnuk/open-meteo-omfiles-dotnet/blob/main/src/OpenMeteo.OmFiles/THIRD-PARTY-NOTICES.md).
+OM data from Open-Meteo is licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the
+test fixture is Open-Meteo data.
+
+## Related
+
+- [open-meteo/om-file-format](https://github.com/open-meteo/om-file-format): the format specification and reference libraries.
+- [open-meteo/open-data](https://github.com/open-meteo/open-data): the public bucket of OM files on AWS.
+- [Open-Meteo](https://open-meteo.com): the weather API built on these files.
