@@ -1,0 +1,11 @@
+{
+  "name": "OpenMeteo.OmFiles",
+  // .NET 10 SDK, matching the 10.x used in CI. Multi-arch: x64 and arm64.
+  "image": "mcr.microsoft.com/devcontainers/dotnet:3-10.0",
+  "postCreateCommand": "dotnet restore OpenMeteo.OmFiles.sln",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-dotnettools.csdevkit"]
+    }
+  }
+}
