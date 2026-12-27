@@ -1,6 +1,6 @@
 # Third-party notices
 
-The decoder in this package (`Compression/TurboPfor.cs` and the chunk decoding in `OmVariable.cs`) is a C#
+The decoder in this package (the files in `Compression` and the chunk decoding in `OmVariable.cs`) is a C#
 translation of parts of [open-meteo/om-file-format](https://github.com/open-meteo/om-file-format), licensed
 under the GNU General Public License v2.0. That code includes parts of TurboPFor
 (Copyright (C) powturbo 2013-2019, GPL v2 or later).

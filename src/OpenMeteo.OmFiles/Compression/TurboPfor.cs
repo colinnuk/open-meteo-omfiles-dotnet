@@ -11,14 +11,15 @@ namespace OpenMeteo.OmFiles.Compression;
 
 /// <summary>
 /// Pure C# decoder for the TurboPFor streams om-file-format writes (see om_compression.c / vp4d.c upstream).
-/// Only the two variants real files use are implemented:
+/// These variants are implemented:
 /// <list type="bullet">
 /// <item>16-bit zigzag-delta (<c>pfor_decode_z16</c>): chunk payloads of PFOR_DELTA2D_INT16 arrays.</item>
+/// <item>32-bit XOR floats (<c>fpx_decode_32</c>): chunk payloads of FPX_XOR2D arrays.</item>
 /// <item>64-bit delta (<c>pfor_decode_d64</c>): the compressed chunk index (LUT) of v3 files.</item>
 /// </list>
-/// Stream layout: a variable-length seed value, then blocks of up to 128 values. Full 128-value 16-bit blocks
-/// use TurboPFor's "vertical" SIMD bit layout (8 interleaved 16-bit lanes); shorter blocks and all 64-bit
-/// blocks use a plain little-endian bitstream.
+/// Stream layout: a variable-length seed value (except in XOR streams, which start from 0), then blocks of up to 128
+/// values. Full 128-value blocks of 16 or 32 bits use TurboPFor's "vertical" SIMD bit layout (8 interleaved 16-bit
+/// lanes, or 4 of 32 bits); shorter blocks and all 64-bit blocks use a plain little-endian bitstream.
 /// </summary>
 internal static class TurboPfor
 {

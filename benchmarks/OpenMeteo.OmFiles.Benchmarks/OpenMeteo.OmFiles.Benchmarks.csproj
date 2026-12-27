@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\tests\OpenMeteo.OmFiles.Tests\TestData\cams_europe_2026-12-03T0000.om" Link="TestData\cams_europe_2026-12-03T0000.om" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tests\OpenMeteo.OmFiles.Tests\TestData\fpx_xor2d_*.om" LinkBase="TestData" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

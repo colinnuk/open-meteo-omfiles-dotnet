@@ -58,8 +58,10 @@ float[] block = await pm10.ReadAsync([100, 200], [50, 50]);         // rows 100.
 ## What is supported
 
 - v3 files (spatial files, `data_spatial/...`) and legacy v1/v2 files (time series, `data/...`).
-- Float arrays compressed with `PFOR_DELTA2D_INT16`, the compression used by every Open-Meteo file sampled so far.
-  Other compression types throw `NotSupportedException`.
+- Float arrays compressed with either of these. `ReadAsync` works the same for both:
+  - `PFOR_DELTA2D_INT16`: values scaled to 16-bit integers, as in most of Open-Meteo's files.
+  - `FPX_XOR2D`: lossless floats, returned bit for bit as they were written. The ICON global grid's coordinates use it.
+- Other compression types, and arrays of other data types (including doubles), throw `NotSupportedException`.
 - Scalar attributes (`ReadScalar<T>()`, `ReadString()`).
 - Reading only. Writing OM files is out of scope; use the reference implementation for that.
 
@@ -70,7 +72,8 @@ implementation of the OM format. This library's decoder (the TurboPFor bit unpac
 layout logic) is a C# translation of that C code, and its behaviour is checked against it:
 
 - During development the reader was compared bit-for-bit with the C library on ~337 million values from v3 spatial
-  files and a legacy v2 file.
+  files and a legacy v2 file. For `FPX_XOR2D`, that was both arrays of the live ICON coordinates file (5.9 million
+  values).
 - The tests pin golden checksums recorded from those verified regions, using a 1.5 MB CAMS Europe file committed under
   [`tests/OpenMeteo.OmFiles.Tests/TestData`](https://github.com/colinnuk/open-meteo-omfiles-dotnet/tree/main/tests/OpenMeteo.OmFiles.Tests/TestData).
 
