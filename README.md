@@ -129,7 +129,8 @@ GPL-2.0: the decoder is derived from [om-file-format](https://github.com/open-me
 TurboPFor code), which is GPL-2.0. See
 [THIRD-PARTY-NOTICES.md](https://github.com/colinnuk/open-meteo-omfiles-dotnet/blob/main/src/OpenMeteo.OmFiles/THIRD-PARTY-NOTICES.md).
 OM data from Open-Meteo is licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the
-test fixture is Open-Meteo data.
+test file `cams_europe_2026-12-03T0000.om` is Open-Meteo data. The `fpx_xor2d_*.om` test files are synthetic and hold
+no Open-Meteo data.
 
 ## Related
 

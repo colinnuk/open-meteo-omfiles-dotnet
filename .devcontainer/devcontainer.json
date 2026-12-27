@@ -1,0 +1,19 @@
+{
+  "name": "OpenMeteo.OmFiles",
+  // .NET 10 SDK, matching the 10.x used in CI. Multi-arch: x64 and arm64.
+  "image": "mcr.microsoft.com/devcontainers/dotnet:3-10.0",
+  "features": {
+    // Only for regenerating the synthetic test files; the library's build and tests don't need Python.
+    // uv installs the omfiles version that the script pins.
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "os-provided",
+      "toolsToInstall": "uv"
+    }
+  },
+  "postCreateCommand": "dotnet restore OpenMeteo.OmFiles.sln",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-dotnettools.csdevkit"]
+    }
+  }
+}
