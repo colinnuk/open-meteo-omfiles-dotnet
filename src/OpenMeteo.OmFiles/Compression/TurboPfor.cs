@@ -230,18 +230,20 @@ internal static class TurboPfor
     /// <summary>
     /// fpx_decode_32: decode the bits of <paramref name="output"/>.Length floats. Returns bytes consumed. Each value is
     /// XORed with the one before. A block starts with how many leading zeros all its differences share; the
-    /// differences are stored without those, bit-reversed, in one packed block.
+    /// differences are stored without those, bit-reversed, in one packed block. Makes the same checks as the C code.
     /// </summary>
+    /// <exception cref="OmFileException">The stream is corrupt or ends early.</exception>
     public static int DecodeXor32(ReadOnlySpan<byte> input, Span<uint> output)
     {
         Span<uint> exceptions = stackalloc uint[BlockSize];
-        var pos = 0;
+        var rest = input;
         var previous = 0u;
         for (var done = 0; done < output.Length; done += BlockSize)
         {
             var block = output.Slice(done, Math.Min(BlockSize, output.Length - done));
-            int shift = input[pos++];
-            pos += DecodeBlock32(input[pos..], block, exceptions);
+            int shift = TakeByte(ref rest);
+            Check(shift <= 32);
+            DecodeBlock32(ref rest, block, exceptions);
             if (shift == 32)
             {
                 // Every difference is zero. C# would take the shift count modulo 32 and not shift at all.
@@ -251,69 +253,77 @@ internal static class TurboPfor
             for (var i = 0; i < block.Length; i++)
                 block[i] = previous ^= ReverseBits(block[i]) >> shift;
         }
-        return pos;
+        return input.Length - rest.Length;
     }
 
-    private static int DecodeBlock32(ReadOnlySpan<byte> input, Span<uint> output, Span<uint> exceptions)
+    /// <summary>Unpacks the block that <paramref name="input"/> starts with, and moves it past that.</summary>
+    private static void DecodeBlock32(ref ReadOnlySpan<byte> input, scoped Span<uint> output, scoped Span<uint> exceptions)
     {
         var n = output.Length;
-        int header = input[0];
+        int header = TakeByte(ref input);
         var b = header & 0x3f;
 
         switch (header & 0xc0)
         {
             case 0xc0: // every value identical, stored once in (b+7)/8 bytes
-            {
-                var bytes = UnpackHorizontal32(input[1..], output[..1], b);
+                Check(b <= 32);
+                UnpackHorizontal32(ref input, output[..1], b);
                 output.Fill(output[0]);
-                return 1 + bytes;
-            }
+                break;
+
             case 0x00: // plain bit packing
-                return 1 + Unpack32(input[1..], output, b);
+                Check(b <= 32);
+                Unpack32(ref input, output, b);
+                break;
 
             case 0x80: // bit-packed exceptions, positions given by a bitmap
             {
-                int bx = input[1];
-                var p = 2;
-                var bitmap = input.Slice(p, (n + 7) / 8);
-                p += bitmap.Length;
-                var exceptionCount = PopCount(bitmap, n);
-                p += UnpackHorizontal32(input[p..], exceptions[..exceptionCount], bx);
-                p += Unpack32(input[p..], output, b);
+                int bx = TakeByte(ref input);
+                Check(b < 32 && bx >= 1 && bx <= 32 - b);
+                var bitmap = Take(ref input, (n + 7) / 8);
+                Check((n & 7) == 0 || bitmap[^1] >> (n & 7) == 0);
+                UnpackHorizontal32(ref input, exceptions[..PopCount(bitmap, n)], bx);
+                Unpack32(ref input, output, b);
                 var k = 0;
                 for (var i = 0; i < n; i++)
                     if ((bitmap[i >> 3] >> (i & 7) & 1) != 0)
                         output[i] |= exceptions[k++] << b;
-                return p;
+                break;
             }
             default: // 0x40: variable-byte exceptions followed by their positions
             {
-                int exceptionCount = input[1];
-                var p = 2;
-                p += Unpack32(input[p..], output, b);
-                p += VarByteDecode32(input[p..], exceptions[..exceptionCount]);
-                for (var i = 0; i < exceptionCount; i++)
-                    output[input[p + i]] |= exceptions[i] << b;
-                return p + exceptionCount;
+                int exceptionCount = TakeByte(ref input);
+                Check(b < 32 && exceptionCount >= 1 && exceptionCount <= n);
+                Unpack32(ref input, output, b);
+                VarByteDecode32(ref input, exceptions[..exceptionCount]);
+                var positions = Take(ref input, exceptionCount);
+                for (var i = 0; i < positions.Length; i++)
+                {
+                    Check(positions[i] < n);
+                    output[positions[i]] |= exceptions[i] << b;
+                }
+                break;
             }
         }
     }
 
-    private static int Unpack32(ReadOnlySpan<byte> input, Span<uint> output, int b) =>
-        output.Length == BlockSize ? UnpackVertical128x32(input, output, b) : UnpackHorizontal32(input, output, b);
+    private static void Unpack32(ref ReadOnlySpan<byte> input, scoped Span<uint> output, int b)
+    {
+        if (output.Length == BlockSize) UnpackVertical128x32(ref input, output, b);
+        else UnpackHorizontal32(ref input, output, b);
+    }
 
     /// <summary>
     /// TurboPFor bitunpack128v32: like <see cref="UnpackVertical128x16"/>, but with 4 lanes of 32 bits, so lane j (0..3)
     /// holds values j, j+4, j+8, ...
     /// </summary>
-    private static int UnpackVertical128x32(ReadOnlySpan<byte> input, Span<uint> output, int b)
+    private static void UnpackVertical128x32(ref ReadOnlySpan<byte> input, scoped Span<uint> output, int b)
     {
-        var bytes = 16 * b;
-        if (b == 0) { output.Clear(); return 0; }
-        var words = MemoryMarshal.Cast<byte, uint>(input[..bytes]);
+        if (b == 0) { output.Clear(); return; }
+        var words = MemoryMarshal.Cast<byte, uint>(Take(ref input, 16 * b));
         ref var w = ref MemoryMarshal.GetReference(words);
         ref var o = ref MemoryMarshal.GetReference(output);
-        var mask = Vector128.Create(b >= 32 ? uint.MaxValue : (1u << b) - 1);
+        var mask = Vector128.Create(b == 32 ? uint.MaxValue : (1u << b) - 1);
         for (var row = 0; row < BlockSize / 4; row++)
         {
             var bit = row * b;
@@ -324,39 +334,57 @@ internal static class TurboPfor
                 v |= Vector128.ShiftLeft(Vector128.LoadUnsafe(ref w, (nuint)((word + 1) * 4)), 32 - shift);
             (v & mask).StoreUnsafe(ref o, (nuint)(row * 4));
         }
-        return bytes;
     }
 
-    /// <summary>Plain bitstream, LSB first. Returns ceil(n*b/8) bytes consumed.</summary>
-    private static int UnpackHorizontal32(ReadOnlySpan<byte> input, Span<uint> output, int b)
+    /// <summary>Plain bitstream of ceil(n*b/8) bytes, LSB first.</summary>
+    private static void UnpackHorizontal32(ref ReadOnlySpan<byte> input, scoped Span<uint> output, int b)
     {
-        var bytes = (output.Length * b + 7) / 8;
-        var packed = input[..bytes];
+        var packed = Take(ref input, (output.Length * b + 7) / 8);
         var mask = (1UL << b) - 1;
         for (var i = 0; i < output.Length; i++)
         {
             var bit = i * b;
-            output[i] = (uint)(ReadUInt64Padded(packed, bit >> 3, bytes) >> (bit & 7) & mask);
+            output[i] = (uint)(ReadUInt64Padded(packed, bit >> 3, packed.Length) >> (bit & 7) & mask);
         }
-        return bytes;
     }
 
-    /// <summary>TurboVByte (vbdec32). Byte 255 marks a raw little-endian array.</summary>
-    private static int VarByteDecode32(ReadOnlySpan<byte> input, Span<uint> output)
+    /// <summary>TurboVByte (vbdec32). A first byte of 255 marks a raw little-endian array.</summary>
+    private static void VarByteDecode32(ref ReadOnlySpan<byte> input, scoped Span<uint> output)
     {
+        Check(input.Length > 0);
         if (input[0] == 255)
         {
-            MemoryMarshal.Cast<byte, uint>(input.Slice(1, output.Length * 4)).CopyTo(output);
-            return 1 + output.Length * 4;
+            MemoryMarshal.Cast<byte, uint>(Take(ref input, 1 + output.Length * 4)[1..]).CopyTo(output);
+            return;
         }
-        var p = 0;
         for (var i = 0; i < output.Length; i++)
         {
-            p += ReadVarByte(input[p..], out var v);
+            Check(input.Length > 0);
+            var extra = input[0] switch { < 177 => 0, < 241 => 1, < 249 => 2, var first => first - 249 + 3 };
+            Check(extra <= 4);
+            ReadVarByte(Take(ref input, 1 + extra), out var v);
             output[i] = (uint)v;
         }
-        return p;
     }
+
+    private static byte TakeByte(ref ReadOnlySpan<byte> input) => Take(ref input, 1)[0];
+
+    /// <summary>The next <paramref name="length"/> bytes of <paramref name="input"/>, which is moved past them.</summary>
+    private static ReadOnlySpan<byte> Take(ref ReadOnlySpan<byte> input, int length)
+    {
+        Check(length <= input.Length);
+        var taken = input[..length];
+        input = input[length..];
+        return taken;
+    }
+
+    private static void Check(bool valid)
+    {
+        if (!valid) ThrowCorrupt();
+    }
+
+    [DoesNotReturn]
+    private static void ThrowCorrupt() => throw new OmFileException("Corrupt FPX_XOR2D data.");
 
     private static uint ReverseBits(uint v)
     {
