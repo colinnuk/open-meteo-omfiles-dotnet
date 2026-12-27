@@ -46,6 +46,13 @@ internal static class Golden
 
     /// <summary>Legacy v2 ICON temperature file, rows 4800..4811 (one 12 x 253 chunk).</summary>
     public const string LegacyRows4800 = "3D88A1383D5AF4EA";
+
+    /// <summary>ICON global coordinates (v3, lossless FPX_XOR2D), whole arrays. Recorded after both matched omfiles 1.2.0 bit for bit.</summary>
+    public static readonly Dictionary<string, string> IconCoordinates = new()
+    {
+        ["lat"] = "4726471398BAC46B",
+        ["lon"] = "43E72C5A96041179",
+    };
 }
 
 [TestClass]
@@ -133,6 +140,9 @@ public class OpenDataTests
     /// <summary>~400 MB legacy (v2) file: 4,148,639 locations x 253 hourly values, chunks of 12 x 253. Historic, so it does not change.</summary>
     private static readonly Uri LegacyV2 = new(Bucket + "data/dwd_icon/temperature_2m/chunk_1850.om");
 
+    /// <summary>18 MB v3 file with the latitude and longitude of every ICON global cell, as lossless floats in chunks of 400.</summary>
+    private static readonly Uri IconCoordinates = new(Bucket + "data/dwd_icon_global_native/static/coordinates.om");
+
     [TestMethod]
     public async Task LegacyV2File_MatchesGoldenValues()
     {
@@ -151,6 +161,29 @@ public class OpenDataTests
         var valid = series.Where(v => !float.IsNaN(v)).ToArray();
         Assert.IsTrue(valid.Length > 0, "expected some non-NaN temperatures");
         Assert.IsTrue(valid.All(v => v is > -90 and < 60), $"implausible temperatures: {valid.Min()}..{valid.Max()}");
+    }
+
+    [TestMethod]
+    public async Task IconCoordinates_MatchGoldenValues()
+    {
+        // The hashes only hold for this upload, and Open-Meteo may replace it.
+        const string etag = "\"ceea15079e3bac40a9c85c830c0df4d0-3\"";
+        const long size = 18_372_792;
+        using var head = await Http.SendAsync(new HttpRequestMessage(HttpMethod.Head, IconCoordinates));
+        head.EnsureSuccessStatusCode();
+        var (actualEtag, actualSize) = (head.Headers.ETag?.Tag, head.Content.Headers.ContentLength);
+        if (actualEtag != etag || actualSize != size)
+            Assert.Inconclusive($"{IconCoordinates} was replaced (ETag {actualEtag}, {actualSize} bytes), so its golden hashes need re-verifying against omfiles.");
+
+        using var file = await OmFileReader.OpenUrlAsync(IconCoordinates, Http);
+        foreach (var (name, expected) in Golden.IconCoordinates)
+        {
+            var v = await file.Root.GetChildAsync(name);
+            Assert.IsNotNull(v, name);
+            CollectionAssert.AreEqual(new ulong[] { 1, 2949120 }, v.Dimensions, name);
+            // The default ioSizeMax of 64 KB would take hundreds of requests.
+            Assert.AreEqual(expected, Golden.Hash(await v.ReadAsync([0, 0], v.Dimensions, ioSizeMax: 4 << 20)), name);
+        }
     }
 
     [TestMethod]
