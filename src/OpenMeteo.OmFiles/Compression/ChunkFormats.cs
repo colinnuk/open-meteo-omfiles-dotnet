@@ -92,3 +92,31 @@ internal readonly struct PforDelta2DInt16(float scale, float add) : IChunkFormat
         }
     }
 }
+
+/// <summary>Compression type 1, FPX_XOR2D: lossless floats, held as their bits.</summary>
+internal readonly struct FpxXor2D : IChunkFormat<uint>
+{
+    public int DecodeStream(ReadOnlySpan<byte> compressed, Span<uint> values) => TurboPfor.DecodeXor32(compressed, values);
+
+    public void UndoRowFilter(Span<uint> values, int rowLength) => Delta2DDecodeXor(values, rowLength);
+
+    public void CopyToOutput(ReadOnlySpan<uint> values, Span<float> output) => MemoryMarshal.Cast<uint, float>(values).CopyTo(output);
+
+    /// <summary>delta2d_decode_xor: each row of the chunk was stored XORed with the previous row.</summary>
+    private static void Delta2DDecodeXor(Span<uint> values, int rowLength)
+    {
+        for (var row = rowLength; row + rowLength <= values.Length; row += rowLength)
+        {
+            var prev = values.Slice(row - rowLength, rowLength);
+            var cur = values.Slice(row, rowLength);
+            var i = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                var w = Vector<uint>.Count;
+                for (; i + w <= rowLength; i += w)
+                    (new Vector<uint>(cur[i..]) ^ new Vector<uint>(prev[i..])).CopyTo(cur[i..]);
+            }
+            for (; i < rowLength; i++) cur[i] ^= prev[i];
+        }
+    }
+}

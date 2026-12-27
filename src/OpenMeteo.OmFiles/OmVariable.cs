@@ -150,9 +150,12 @@ public sealed class OmVariable
         int ioSizeMerge = 512, int ioSizeMax = 65536)
     {
         // Not an async method, so that choosing a format costs no second state machine; errors still arrive through the task.
-        if (DataType != OmDataType.FloatArray || CompressionType != 0)
-            return Task.FromException<float[]>(new NotSupportedException($"Only PFOR_DELTA2D_INT16 float arrays (got {DataType}, compression {CompressionType})."));
-        return ReadAsync<short, PforDelta2DInt16>(new PforDelta2DInt16(ScaleFactor, AddOffset), offset, count, ioSizeMerge, ioSizeMax, ct);
+        return (DataType, CompressionType) switch
+        {
+            (OmDataType.FloatArray, 0) => ReadAsync<short, PforDelta2DInt16>(new PforDelta2DInt16(ScaleFactor, AddOffset), offset, count, ioSizeMerge, ioSizeMax, ct),
+            (OmDataType.FloatArray, 1) => ReadAsync<uint, FpxXor2D>(new FpxXor2D(), offset, count, ioSizeMerge, ioSizeMax, ct),
+            _ => Task.FromException<float[]>(new NotSupportedException($"Only float arrays with PFOR_DELTA2D_INT16 (0) or FPX_XOR2D (1) compression are supported (got {DataType}, compression {CompressionType}).")),
+        };
     }
 
     private async Task<float[]> ReadAsync<TStored, TFormat>(TFormat format, ulong[] offset, ulong[] count,
