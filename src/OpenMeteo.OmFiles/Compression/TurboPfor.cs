@@ -225,6 +225,148 @@ internal static class TurboPfor
         };
     }
 
+    // ===================================================================== 32-bit XOR floats (FPX)
+
+    /// <summary>
+    /// fpx_decode_32: decode the bits of <paramref name="output"/>.Length floats. Returns bytes consumed. Each value is
+    /// XORed with the one before. A block starts with how many leading zeros all its differences share; the
+    /// differences are stored without those, bit-reversed, in one packed block.
+    /// </summary>
+    public static int DecodeXor32(ReadOnlySpan<byte> input, Span<uint> output)
+    {
+        Span<uint> exceptions = stackalloc uint[BlockSize];
+        var pos = 0;
+        var previous = 0u;
+        for (var done = 0; done < output.Length; done += BlockSize)
+        {
+            var block = output.Slice(done, Math.Min(BlockSize, output.Length - done));
+            int shift = input[pos++];
+            pos += DecodeBlock32(input[pos..], block, exceptions);
+            if (shift == 32)
+            {
+                // Every difference is zero. C# would take the shift count modulo 32 and not shift at all.
+                block.Fill(previous);
+                continue;
+            }
+            for (var i = 0; i < block.Length; i++)
+                block[i] = previous ^= ReverseBits(block[i]) >> shift;
+        }
+        return pos;
+    }
+
+    private static int DecodeBlock32(ReadOnlySpan<byte> input, Span<uint> output, Span<uint> exceptions)
+    {
+        var n = output.Length;
+        int header = input[0];
+        var b = header & 0x3f;
+
+        switch (header & 0xc0)
+        {
+            case 0xc0: // every value identical, stored once in (b+7)/8 bytes
+            {
+                var bytes = UnpackHorizontal32(input[1..], output[..1], b);
+                output.Fill(output[0]);
+                return 1 + bytes;
+            }
+            case 0x00: // plain bit packing
+                return 1 + Unpack32(input[1..], output, b);
+
+            case 0x80: // bit-packed exceptions, positions given by a bitmap
+            {
+                int bx = input[1];
+                var p = 2;
+                var bitmap = input.Slice(p, (n + 7) / 8);
+                p += bitmap.Length;
+                var exceptionCount = PopCount(bitmap, n);
+                p += UnpackHorizontal32(input[p..], exceptions[..exceptionCount], bx);
+                p += Unpack32(input[p..], output, b);
+                var k = 0;
+                for (var i = 0; i < n; i++)
+                    if ((bitmap[i >> 3] >> (i & 7) & 1) != 0)
+                        output[i] |= exceptions[k++] << b;
+                return p;
+            }
+            default: // 0x40: variable-byte exceptions followed by their positions
+            {
+                int exceptionCount = input[1];
+                var p = 2;
+                p += Unpack32(input[p..], output, b);
+                p += VarByteDecode32(input[p..], exceptions[..exceptionCount]);
+                for (var i = 0; i < exceptionCount; i++)
+                    output[input[p + i]] |= exceptions[i] << b;
+                return p + exceptionCount;
+            }
+        }
+    }
+
+    private static int Unpack32(ReadOnlySpan<byte> input, Span<uint> output, int b) =>
+        output.Length == BlockSize ? UnpackVertical128x32(input, output, b) : UnpackHorizontal32(input, output, b);
+
+    /// <summary>
+    /// TurboPFor bitunpack128v32: like <see cref="UnpackVertical128x16"/>, but with 4 lanes of 32 bits, so lane j (0..3)
+    /// holds values j, j+4, j+8, ...
+    /// </summary>
+    private static int UnpackVertical128x32(ReadOnlySpan<byte> input, Span<uint> output, int b)
+    {
+        var bytes = 16 * b;
+        if (b == 0) { output.Clear(); return 0; }
+        var words = MemoryMarshal.Cast<byte, uint>(input[..bytes]);
+        ref var w = ref MemoryMarshal.GetReference(words);
+        ref var o = ref MemoryMarshal.GetReference(output);
+        var mask = Vector128.Create(b >= 32 ? uint.MaxValue : (1u << b) - 1);
+        for (var row = 0; row < BlockSize / 4; row++)
+        {
+            var bit = row * b;
+            var word = bit >> 5;
+            var shift = bit & 31;
+            var v = Vector128.ShiftRightLogical(Vector128.LoadUnsafe(ref w, (nuint)(word * 4)), shift);
+            if (shift + b > 32)
+                v |= Vector128.ShiftLeft(Vector128.LoadUnsafe(ref w, (nuint)((word + 1) * 4)), 32 - shift);
+            (v & mask).StoreUnsafe(ref o, (nuint)(row * 4));
+        }
+        return bytes;
+    }
+
+    /// <summary>Plain bitstream, LSB first. Returns ceil(n*b/8) bytes consumed.</summary>
+    private static int UnpackHorizontal32(ReadOnlySpan<byte> input, Span<uint> output, int b)
+    {
+        var bytes = (output.Length * b + 7) / 8;
+        var packed = input[..bytes];
+        var mask = (1UL << b) - 1;
+        for (var i = 0; i < output.Length; i++)
+        {
+            var bit = i * b;
+            output[i] = (uint)(ReadUInt64Padded(packed, bit >> 3, bytes) >> (bit & 7) & mask);
+        }
+        return bytes;
+    }
+
+    /// <summary>TurboVByte (vbdec32). Byte 255 marks a raw little-endian array.</summary>
+    private static int VarByteDecode32(ReadOnlySpan<byte> input, Span<uint> output)
+    {
+        if (input[0] == 255)
+        {
+            MemoryMarshal.Cast<byte, uint>(input.Slice(1, output.Length * 4)).CopyTo(output);
+            return 1 + output.Length * 4;
+        }
+        var p = 0;
+        for (var i = 0; i < output.Length; i++)
+        {
+            p += ReadVarByte(input[p..], out var v);
+            output[i] = (uint)v;
+        }
+        return p;
+    }
+
+    private static uint ReverseBits(uint v)
+    {
+        if (ArmBase.IsSupported) return ArmBase.ReverseElementBits(v);
+        v = (v >> 1 & 0x55555555) | (v & 0x55555555) << 1;
+        v = (v >> 2 & 0x33333333) | (v & 0x33333333) << 2;
+        v = (v >> 4 & 0x0f0f0f0f) | (v & 0x0f0f0f0f) << 4;
+        return BinaryPrimitives.ReverseEndianness(v);
+    }
+
     // ===================================================================== 64-bit delta (LUT)
 
     /// <summary>pfor_decode_d64: decode output.Length values. Returns bytes consumed.</summary>
