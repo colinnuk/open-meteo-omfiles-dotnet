@@ -11,8 +11,8 @@ namespace OpenMeteo.OmFiles;
 /// <summary>
 /// Reads Open-Meteo OM files in pure C#: locally, from memory, or over HTTP range requests
 /// (e.g. the Open-Meteo open-data bucket on S3), fetching only the chunks a read touches.
-/// Supports v3 and legacy (v1/v2) files, and float arrays compressed with PFOR_DELTA2D_INT16,
-/// which is what Open-Meteo's published files use.
+/// Supports v3 and legacy (v1/v2) files, and float arrays compressed with PFOR_DELTA2D_INT16
+/// (values scaled to 16-bit integers) or FPX_XOR2D (lossless floats).
 /// <code>
 /// using var file = await OmFileReader.OpenUrlAsync(new Uri("https://openmeteo.s3.amazonaws.com/data/dwd_icon/temperature_2m/chunk_1850.om"));
 /// float[] series = await file.Root.ReadAsync([2_000_000, 0], [1, 253]);
