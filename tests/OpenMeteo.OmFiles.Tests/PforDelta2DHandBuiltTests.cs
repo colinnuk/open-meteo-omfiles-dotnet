@@ -34,6 +34,9 @@ public class PforDelta2DHandBuiltTests
         ["constant, no bits", "03 C0", new[] { 3f, 3f, 3f }],
         // Adds 2^30 each time, so the values wrap
         ["constant, all 32 bits", "00 E0 00000080", new[] { 0f, 1073741824f, -2147483648f, -1073741824f, 0f }],
+        // The same in a full block: the values repeat every four, 32 times over
+        ["constant, all 32 bits, full block", "00 E0 00000080",
+            (float[])[.. Enumerable.Repeat(new[] { 0f, 1073741824f, -2147483648f, -1073741824f }, 32).SelectMany(v => v), 0f]],
         ["constant, full block and another", "01 C2 02 C1 01", (float[])[.. Enumerable.Range(1, 129).Select(v => (float)v), 128f, 127f]],
         ["bitmap exceptions", "64 82 04 12 95 1A01", new[] { 100f, 101f, 112f, 111f, 111f, 92f }],
         ["bitmap exceptions, all 32 bits", "F0 06000040 81 1F 01 00000040 01", new[] { 1073741824f, 5f }],
@@ -122,6 +125,16 @@ public class PforDelta2DHandBuiltTests
         using var file = await OpenAsync(V3File(PforDelta2D, scaleFactor: 1, addOffset: 0, [2, 2], [2, 2],
             Hex("F0 80FFFF7F 20 F5FEFFFF F6010000 13020000")));
         CollectionAssert.AreEqual(new[] { 2147483520f, 5f, -2147483520f, -5f }, await file.Root.ReadAsync());
+    }
+
+    [TestMethod]
+    public async Task RowFilter_WrapsAt32Bits_AlongLongRows()
+    {
+        // Two rows of 19 values, so that vectors of 4 or 8 leave some of each over. All the integers stored are 2^30, so
+        // the second row is 2^31, which wraps
+        using var file = await OpenAsync(V3File(PforDelta2D, scaleFactor: 1, addOffset: 0, [2, 19], [2, 19], Hex("F0 00000040 C0")));
+        CollectionAssert.AreEqual(
+            (float[])[.. Enumerable.Repeat(1073741824f, 19), .. Enumerable.Repeat(-2147483648f, 19)], await file.Root.ReadAsync());
     }
 
     [TestMethod]
