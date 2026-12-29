@@ -10,5 +10,5 @@ should check what that means for their own licensing.
 
 OM data published by Open-Meteo is licensed separately, under CC BY 4.0. In
 `tests/OpenMeteo.OmFiles.Tests/TestData`, `cams_europe_2026-12-03T0000.om` is Open-Meteo data
-(https://open-meteo.com). The `fpx_xor2d_*.om` files are synthetic: they hold values calculated by the script in
-`tests/OpenMeteo.OmFiles.Tests/TestDataScripts`, and no Open-Meteo data.
+(https://open-meteo.com). The `fpx_xor2d_*.om` and `pfor_delta2d.om` files are synthetic: they hold values calculated by
+the scripts in `tests/OpenMeteo.OmFiles.Tests/TestDataScripts`, and no Open-Meteo data.
