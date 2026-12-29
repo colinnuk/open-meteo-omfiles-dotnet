@@ -120,3 +120,29 @@ internal readonly struct FpxXor2D : IChunkFormat<uint>
         }
     }
 }
+
+/// <summary>Compression type 2, PFOR_DELTA2D: floats scaled to 32-bit integers.</summary>
+internal readonly struct PforDelta2D(float scale, float add) : IChunkFormat<int>
+{
+    public int DecodeStream(ReadOnlySpan<byte> compressed, Span<int> values) => TurboPfor.DecodeZigzag32(compressed, values);
+
+    public void UndoRowFilter(Span<int> values, int rowLength) => Delta2DDecode(values, rowLength);
+
+    public void CopyToOutput(ReadOnlySpan<int> values, Span<float> output) => Int32ToFloat(values, output, scale, add);
+
+    /// <summary>delta2d_decode32: each row of the chunk was stored as a difference to the previous row, wrapping at 32 bits.</summary>
+    private static void Delta2DDecode(Span<int> values, int rowLength)
+    {
+        for (var i = rowLength; i < values.Length; i++) values[i] += values[i - rowLength];
+    }
+
+    /// <summary>
+    /// om_common_copy_int32_to_float: v == INT32_MAX ? NaN : (float)v / scale - add, in C's order. The missing test is
+    /// on the integer, because the largest valid ones round to the same float as INT32_MAX.
+    /// </summary>
+    private static void Int32ToFloat(ReadOnlySpan<int> src, Span<float> dst, float scale, float add)
+    {
+        for (var i = 0; i < src.Length; i++)
+            dst[i] = src[i] == int.MaxValue ? float.NaN : (float)src[i] / scale - add;
+    }
+}
