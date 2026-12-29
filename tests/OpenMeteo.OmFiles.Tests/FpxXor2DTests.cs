@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static OpenMeteo.OmFiles.Tests.SyntheticFiles;
 
 namespace OpenMeteo.OmFiles.Tests;
 
@@ -55,7 +56,7 @@ public class FpxXor2DTests
     [DataRow(OmDataType.DoubleArray, 0)]
     [DataRow(OmDataType.DoubleArray, 1)]
     [DataRow(OmDataType.Int16Array, 1)]
-    [DataRow(OmDataType.FloatArray, 2)]
+    [DataRow(OmDataType.Int32Array, 2)]
     [DataRow(OmDataType.FloatArray, 3)]
     public async Task UnsupportedFormat_ThrowsNamingTheSupportedOnes(OmDataType dataType, int compression)
     {
@@ -70,8 +71,9 @@ public class FpxXor2DTests
         Assert.AreEqual(dataType, file.Root.DataType);
         Assert.AreEqual(compression, file.Root.CompressionType);
         var error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() => file.Root.ReadAsync());
-        StringAssert.Contains(error.Message, "PFOR_DELTA2D_INT16");
-        StringAssert.Contains(error.Message, "FPX_XOR2D");
+        StringAssert.Contains(error.Message, "PFOR_DELTA2D_INT16 (0)");
+        StringAssert.Contains(error.Message, "FPX_XOR2D (1)");
+        StringAssert.Contains(error.Message, "PFOR_DELTA2D (2)");
     }
 
     private static float Degrees(int cell) => cell switch
@@ -98,26 +100,5 @@ public class FpxXor2DTests
         if (cell % 19 == 9) return -0f;
         var (layer, row, column) = (cell / 70, cell / 10 % 7, cell % 10);
         return layer * 100f + row * 10f + column * 0.1f;
-    }
-
-    /// <summary>The values of a block, in row-major order, from a formula that takes a cell's row-major index in the whole array.</summary>
-    private static float[] ExpectedBlock(OmVariable variable, Func<int, float> valueOf, ulong[] offset, ulong[] count)
-    {
-        var cells = new List<int> { 0 };
-        for (var d = 0; d < count.Length; d++)
-        {
-            var (size, from, length) = ((int)variable.Dimensions[d], (int)offset[d], (int)count[d]);
-            cells = cells.SelectMany(cell => Enumerable.Range(from, length).Select(i => cell * size + i)).ToList();
-        }
-        return cells.Select(valueOf).ToArray();
-    }
-
-    /// <summary>Compares bits, because ordinary comparison hides differences in NaN and -0.</summary>
-    private static void AssertSameBits(float[] expected, float[] actual)
-    {
-        Assert.AreEqual(expected.Length, actual.Length);
-        for (var i = 0; i < expected.Length; i++)
-            Assert.AreEqual(BitConverter.SingleToUInt32Bits(expected[i]), BitConverter.SingleToUInt32Bits(actual[i]),
-                $"value {i}: expected {expected[i]:R}, got {actual[i]:R}");
     }
 }

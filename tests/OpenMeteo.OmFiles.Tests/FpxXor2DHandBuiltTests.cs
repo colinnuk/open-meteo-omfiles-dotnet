@@ -1,6 +1,5 @@
-using System.Buffers.Binary;
-using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static OpenMeteo.OmFiles.Tests.HandBuiltFiles;
 
 namespace OpenMeteo.OmFiles.Tests;
 
@@ -16,6 +15,7 @@ namespace OpenMeteo.OmFiles.Tests;
 [TestClass]
 public class FpxXor2DHandBuiltTests
 {
+    private const byte FpxXor2D = 1;
     private const uint Two = 0x40000000, MinusTwo = 0xC0000000, MinusZero = 0x80000000;
 
     private static IEnumerable<object[]> ValidStreams =>
@@ -49,14 +49,14 @@ public class FpxXor2DHandBuiltTests
         // From 1 byte, because a chunk of none is an empty one
         var bytes = Hex(stream);
         for (var length = 1; length < bytes.Length; length++)
-            await AssertCorruptAsync(bytes[..length], bits.Length, $"{name}, cut to {length} bytes");
+            await AssertCorruptAsync(OneChunkFile(bytes[..length], bits.Length), $"{name}, cut to {length} bytes");
     }
 
     [TestMethod]
     [DynamicData(nameof(ValidStreams))]
     public async Task BytesAfterTheStream_Throw(string name, string stream, uint[] bits)
     {
-        await AssertCorruptAsync([.. Hex(stream), 0], bits.Length, name);
+        await AssertCorruptAsync(OneChunkFile([.. Hex(stream), 0], bits.Length), name);
     }
 
     /// <summary>Every stream is as long as its headers say, so that only the check in question can reject it.</summary>
@@ -79,14 +79,14 @@ public class FpxXor2DHandBuiltTests
     [DataRow("20 40 01 01 01", 1, DisplayName = "shift of 32: position after the block's last value")]
     public async Task CorruptStream_Throws(string stream, int valueCount)
     {
-        await AssertCorruptAsync(Hex(stream), valueCount, stream);
+        await AssertCorruptAsync(OneChunkFile(Hex(stream), valueCount), stream);
     }
 
     [TestMethod]
     public async Task EmptyChunkInV3File_IsNaN()
     {
         // The middle one of three chunks of [1, 2] has no bytes
-        using var file = await OpenAsync(V3File([1, 6], [1, 2], Hex("00 C0"), [], Hex("01 C1 01")));
+        using var file = await OpenAsync(V3File(FpxXor2D, scaleFactor: 1, addOffset: 0, [1, 6], [1, 2], Hex("00 C0"), [], Hex("01 C1 01")));
         var values = await file.Root.ReadAsync();
         CollectionAssert.AreEqual(new[] { 0f, 0f, float.NaN, float.NaN, 2f, 0f }, values);
         Assert.IsTrue(float.IsNaN((await file.Root.ReadAsync([0, 3], [1, 1])).Single()));
@@ -95,8 +95,9 @@ public class FpxXor2DHandBuiltTests
     [TestMethod]
     public async Task LegacyV2File_GivesItsValues()
     {
-        // [2, 3] in chunks of [2, 2], so the second chunk's rows are one value long. The second row is stored XORed with the first
-        using var file = await OpenAsync(V2File([2, 3], [2, 2], Hex("00 02 93"), Hex("01 C1 01")));
+        // [2, 3] in chunks of [2, 2], so the second chunk's rows are one value long. The second row is stored XORed with the first.
+        // The scale factor shouldn't be applied
+        using var file = await OpenAsync(V2File(FpxXor2D, scaleFactor: 20, [2, 3], [2, 2], Hex("00 02 93"), Hex("01 C1 01")));
         Assert.AreEqual(1, file.Root.CompressionType);
         CollectionAssert.AreEqual(new[] { MinusTwo, MinusTwo, Two, MinusZero, MinusTwo, Two }, Bits(await file.Root.ReadAsync()));
         CollectionAssert.AreEqual(new[] { MinusTwo, Two }, Bits(await file.Root.ReadAsync([1, 1], [1, 2])));
@@ -104,81 +105,12 @@ public class FpxXor2DHandBuiltTests
 
     private static uint[] FullBlock(uint first, uint others) => [first, .. Enumerable.Repeat(others, 127)];
 
-    private static byte[] Hex(string text) => Convert.FromHexString(text.Replace(" ", ""));
-
-    private static uint[] Bits(float[] values) => values.Select(BitConverter.SingleToUInt32Bits).ToArray();
-
     private static async Task<uint[]> ReadBitsAsync(string stream, int valueCount)
     {
         using var file = await OpenAsync(OneChunkFile(Hex(stream), valueCount));
         return Bits(await file.Root.ReadAsync());
     }
 
-    private static async Task AssertCorruptAsync(byte[] stream, int valueCount, string message)
-    {
-        using var file = await OpenAsync(OneChunkFile(stream, valueCount));
-        await Assert.ThrowsExactlyAsync<OmFileException>(() => file.Root.ReadAsync(), message);
-    }
-
-    private static Task<OmFileReader> OpenAsync(byte[] file) => OmFileReader.OpenAsync(new OmMemoryBackend(file));
-
-    private static byte[] OneChunkFile(byte[] stream, int valueCount) => V3File([1, (ulong)valueCount], [1, (ulong)valueCount], stream);
-
-    /// <summary>A v3 file whose root is an FPX_XOR2D float array. Holds fewer than 64 chunks, each of less than 256 bytes.</summary>
-    private static byte[] V3File(ulong[] dimensions, ulong[] chunks, params byte[][] streams)
-    {
-        const string name = "data";
-        List<byte> file = [(byte)'O', (byte)'M', 3];
-
-        // The chunk index: where the first chunk starts, then a block of 8-bit differences, which are the chunks' lengths
-        byte[] index = [(byte)file.Count, 0x08, .. streams.Select(stream => checked((byte)stream.Length))];
-        foreach (var stream in streams) file.AddRange(stream);
-        var indexOffset = file.Count;
-        file.AddRange(index);
-
-        var headerOffset = file.Count;
-        file.AddRange([(byte)OmDataType.FloatArray, 1, (byte)name.Length, 0, 0, 0, 0, 0]);
-        AddUInt64s(file, (ulong)index.Length, (ulong)indexOffset, (ulong)dimensions.Length);
-        AddSingles(file, 1, 0); // scale factor and offset
-        AddUInt64s(file, [.. dimensions, .. chunks]);
-        file.AddRange(Encoding.UTF8.GetBytes(name));
-        var headerLength = file.Count - headerOffset;
-
-        file.AddRange([(byte)'O', (byte)'M', 3, 0, 0, 0, 0, 0]);
-        AddUInt64s(file, (ulong)headerOffset, (ulong)headerLength);
-        return [.. file];
-    }
-
-    /// <summary>A legacy v2 file marked compression 1. Its scale factor isn't 1, and shouldn't be applied.</summary>
-    private static byte[] V2File(ulong[] dimensions, ulong[] chunks, params byte[][] streams)
-    {
-        List<byte> file = [(byte)'O', (byte)'M', 2, 1];
-        AddSingles(file, 20);
-        AddUInt64s(file, [.. dimensions, .. chunks]);
-        // The chunk index: where each chunk ends, counted from the first one's start
-        ulong end = 0;
-        foreach (var stream in streams) AddUInt64s(file, end += (ulong)stream.Length);
-        foreach (var stream in streams) file.AddRange(stream);
-        return [.. file];
-    }
-
-    private static void AddUInt64s(List<byte> file, params ulong[] values)
-    {
-        var bytes = new byte[8];
-        foreach (var value in values)
-        {
-            BinaryPrimitives.WriteUInt64LittleEndian(bytes, value);
-            file.AddRange(bytes);
-        }
-    }
-
-    private static void AddSingles(List<byte> file, params float[] values)
-    {
-        var bytes = new byte[4];
-        foreach (var value in values)
-        {
-            BinaryPrimitives.WriteSingleLittleEndian(bytes, value);
-            file.AddRange(bytes);
-        }
-    }
+    private static byte[] OneChunkFile(byte[] stream, int valueCount) =>
+        V3File(FpxXor2D, scaleFactor: 1, addOffset: 0, [1, (ulong)valueCount], [1, (ulong)valueCount], stream);
 }

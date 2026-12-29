@@ -58,8 +58,10 @@ float[] block = await pm10.ReadAsync([100, 200], [50, 50]);         // rows 100.
 ## What is supported
 
 - v3 files (spatial files, `data_spatial/...`) and legacy v1/v2 files (time series, `data/...`).
-- Float arrays compressed with either of these. `ReadAsync` works the same for both:
+- Float arrays compressed with any of these. `ReadAsync` works the same for all of them:
   - `PFOR_DELTA2D_INT16`: values scaled to 16-bit integers, as in most of Open-Meteo's files.
+  - `PFOR_DELTA2D`: values scaled to 32-bit integers, for those that can exceed the 16-bit range. CAMS PM10 (`pm10`, Europe
+    and Global) has used it since December 2026.
   - `FPX_XOR2D`: lossless floats, returned bit for bit as they were written. The ICON global grid's coordinates use it.
 - Other compression types, and arrays of other data types (including doubles), throw `NotSupportedException`.
 - Scalar attributes (`ReadScalar<T>()`, `ReadString()`).
@@ -74,8 +76,11 @@ layout logic) is a C# translation of that C code, and its behaviour is checked a
 - During development the reader was compared bit-for-bit with the C library on ~337 million values from v3 spatial
   files and a legacy v2 file. For `FPX_XOR2D`, that was both arrays of the live ICON coordinates file (5.9 million
   values).
+  `PFOR_DELTA2D` was compared in the same way with omfiles 1.2.0, the official Python library, on two whole live PM10
+  arrays: one from CAMS Europe and one from CAMS Global (699,900 values in total).
 - The tests pin golden checksums recorded from those verified regions, using a 1.5 MB CAMS Europe file committed under
   [`tests/OpenMeteo.OmFiles.Tests/TestData`](https://github.com/colinnuk/open-meteo-omfiles-dotnet/tree/main/tests/OpenMeteo.OmFiles.Tests/TestData).
+  `PFOR_DELTA2D` has no golden checksum: its tests use a synthetic file written by omfiles, and streams written by hand.
 
 If you find a file this library reads differently from om-file-format, please
 [open an issue](https://github.com/colinnuk/open-meteo-omfiles-dotnet/issues); the reference implementation is
@@ -132,8 +137,8 @@ GPL-2.0: the decoder is derived from [om-file-format](https://github.com/open-me
 TurboPFor code), which is GPL-2.0. See
 [THIRD-PARTY-NOTICES.md](https://github.com/colinnuk/open-meteo-omfiles-dotnet/blob/main/src/OpenMeteo.OmFiles/THIRD-PARTY-NOTICES.md).
 OM data from Open-Meteo is licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the
-test file `cams_europe_2026-12-03T0000.om` is Open-Meteo data. The `fpx_xor2d_*.om` test files are synthetic and hold
-no Open-Meteo data.
+test file `cams_europe_2026-12-03T0000.om` is Open-Meteo data. The `fpx_xor2d_*.om` and `pfor_delta2d.om` test files
+are synthetic and hold no Open-Meteo data.
 
 ## Related
 

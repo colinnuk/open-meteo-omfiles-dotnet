@@ -154,7 +154,8 @@ public sealed class OmVariable
         {
             (OmDataType.FloatArray, 0) => ReadAsync<short, PforDelta2DInt16>(new PforDelta2DInt16(ScaleFactor, AddOffset), offset, count, ioSizeMerge, ioSizeMax, ct),
             (OmDataType.FloatArray, 1) => ReadAsync<uint, FpxXor2D>(new FpxXor2D(), offset, count, ioSizeMerge, ioSizeMax, ct),
-            _ => Task.FromException<float[]>(new NotSupportedException($"Only float arrays with PFOR_DELTA2D_INT16 (0) or FPX_XOR2D (1) compression are supported (got {DataType}, compression {CompressionType}).")),
+            (OmDataType.FloatArray, 2) => ReadAsync<int, PforDelta2D>(new PforDelta2D(ScaleFactor, AddOffset), offset, count, ioSizeMerge, ioSizeMax, ct),
+            _ => Task.FromException<float[]>(new NotSupportedException($"Only float arrays with PFOR_DELTA2D_INT16 (0), FPX_XOR2D (1) or PFOR_DELTA2D (2) compression are supported (got {DataType}, compression {CompressionType}).")),
         };
     }
 
