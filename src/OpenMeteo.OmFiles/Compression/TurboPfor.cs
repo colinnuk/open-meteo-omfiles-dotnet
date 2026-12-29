@@ -385,7 +385,7 @@ internal static class TurboPfor
     }
 
     [DoesNotReturn]
-    private static void ThrowCorrupt() => throw new OmFileException("Corrupt FPX_XOR2D data.");
+    private static void ThrowCorrupt() => throw new OmFileException("Corrupt compressed data.");
 
     private static uint ReverseBits(uint v)
     {
