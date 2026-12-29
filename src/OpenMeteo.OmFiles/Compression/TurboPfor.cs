@@ -14,6 +14,7 @@ namespace OpenMeteo.OmFiles.Compression;
 /// These variants are implemented:
 /// <list type="bullet">
 /// <item>16-bit zigzag-delta (<c>pfor_decode_z16</c>): chunk payloads of PFOR_DELTA2D_INT16 arrays.</item>
+/// <item>32-bit zigzag-delta (<c>pfor_decode_z32</c>): chunk payloads of PFOR_DELTA2D float arrays.</item>
 /// <item>32-bit XOR floats (<c>fpx_decode_32</c>): chunk payloads of FPX_XOR2D arrays.</item>
 /// <item>64-bit delta (<c>pfor_decode_d64</c>): the compressed chunk index (LUT) of v3 files.</item>
 /// </list>
@@ -224,6 +225,43 @@ internal static class TurboPfor
             2 => AdvSimd.ExtractVector128(Vector128<ushort>.Zero, v, 6),
             _ => AdvSimd.ExtractVector128(Vector128<ushort>.Zero, v, 4),
         };
+    }
+
+    // ===================================================================== 32-bit zigzag-delta
+
+    /// <summary>
+    /// pfor_decode_z32: decode <paramref name="output"/>.Length values. Returns bytes consumed. Each value is the one
+    /// before plus a zigzag-encoded difference, wrapping at 32 bits. Makes the same checks as the C code.
+    /// </summary>
+    /// <exception cref="OmFileException">The stream is corrupt or ends early.</exception>
+    public static int DecodeZigzag32(ReadOnlySpan<byte> input, Span<int> output)
+    {
+        if (output.Length == 0) return 0;
+        var values = MemoryMarshal.Cast<int, uint>(output);
+        var rest = input;
+        var previous = values[0] = TakeSeed32(ref rest);
+
+        Span<uint> exceptions = stackalloc uint[BlockSize];
+        for (var done = 1; done < values.Length; done += BlockSize)
+        {
+            var block = values.Slice(done, Math.Min(BlockSize, values.Length - done));
+            DecodeBlock32(ref rest, block, exceptions);
+            for (var i = 0; i < block.Length; i++)
+                block[i] = previous += (block[i] >> 1) ^ (0 - (block[i] & 1));
+        }
+        return input.Length - rest.Length;
+    }
+
+    /// <summary>The stream's first value, once it has passed the checks of seed() in om_compression.c.</summary>
+    private static uint TakeSeed32(ref ReadOnlySpan<byte> input)
+    {
+        Check(input.Length > 0);
+        // The first byte's leading ones say how many bytes follow it. 5 bytes hold up to 35 bits.
+        var length = 1 + BitOperations.LeadingZeroCount((uint)(byte)~input[0]) - 24;
+        Check(length <= 5);
+        ReadSeed(Take(ref input, length), 32, out var value);
+        Check(value <= uint.MaxValue);
+        return (uint)value;
     }
 
     // ===================================================================== 32-bit XOR floats (FPX)

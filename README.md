@@ -58,8 +58,10 @@ float[] block = await pm10.ReadAsync([100, 200], [50, 50]);         // rows 100.
 ## What is supported
 
 - v3 files (spatial files, `data_spatial/...`) and legacy v1/v2 files (time series, `data/...`).
-- Float arrays compressed with either of these. `ReadAsync` works the same for both:
+- Float arrays compressed with any of these. `ReadAsync` works the same for all of them:
   - `PFOR_DELTA2D_INT16`: values scaled to 16-bit integers, as in most of Open-Meteo's files.
+  - `PFOR_DELTA2D`: values scaled to 32-bit integers, for those that can exceed the 16-bit range. CAMS PM10 (`pm10`, Europe
+    and Global) uses it since December 2026.
   - `FPX_XOR2D`: lossless floats, returned bit for bit as they were written. The ICON global grid's coordinates use it.
 - Other compression types, and arrays of other data types (including doubles), throw `NotSupportedException`.
 - Scalar attributes (`ReadScalar<T>()`, `ReadString()`).

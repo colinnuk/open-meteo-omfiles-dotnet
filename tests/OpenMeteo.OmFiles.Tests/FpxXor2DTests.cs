@@ -55,7 +55,7 @@ public class FpxXor2DTests
     [DataRow(OmDataType.DoubleArray, 0)]
     [DataRow(OmDataType.DoubleArray, 1)]
     [DataRow(OmDataType.Int16Array, 1)]
-    [DataRow(OmDataType.FloatArray, 2)]
+    [DataRow(OmDataType.Int32Array, 2)]
     [DataRow(OmDataType.FloatArray, 3)]
     public async Task UnsupportedFormat_ThrowsNamingTheSupportedOnes(OmDataType dataType, int compression)
     {
@@ -70,8 +70,9 @@ public class FpxXor2DTests
         Assert.AreEqual(dataType, file.Root.DataType);
         Assert.AreEqual(compression, file.Root.CompressionType);
         var error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() => file.Root.ReadAsync());
-        StringAssert.Contains(error.Message, "PFOR_DELTA2D_INT16");
-        StringAssert.Contains(error.Message, "FPX_XOR2D");
+        StringAssert.Contains(error.Message, "PFOR_DELTA2D_INT16 (0)");
+        StringAssert.Contains(error.Message, "FPX_XOR2D (1)");
+        StringAssert.Contains(error.Message, "PFOR_DELTA2D (2)");
     }
 
     private static float Degrees(int cell) => cell switch
