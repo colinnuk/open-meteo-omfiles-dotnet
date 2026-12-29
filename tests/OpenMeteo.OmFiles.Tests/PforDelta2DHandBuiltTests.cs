@@ -45,6 +45,7 @@ public class PforDelta2DHandBuiltTests
         ["variable-byte exceptions of 2 to 5 bytes", "00 40 04 B203 F20000 F9020001 FA04000001 00 01 02 03", new[] { 0f, 218f, -40831f, -8062f, 8380548f }],
         ["variable-byte exceptions, full block", "05 41 02 00000000 00000000 00000000 00000080 0A 09 00 7F", UpTenThenDown],
         ["raw exceptions", "64 42 02 1A01 FF 05000000 09000000 01 04", new[] { 100f, 101f, 112f, 111f, 111f, 92f }],
+        ["raw exceptions, full block", "05 41 02 00000000 00000000 00000000 00000080 FF 0A000000 09000000 00 7F", UpTenThenDown],
     ];
 
     [TestMethod]
