@@ -133,7 +133,19 @@ internal readonly struct PforDelta2D(float scale, float add) : IChunkFormat<int>
     /// <summary>delta2d_decode32: each row of the chunk was stored as a difference to the previous row, wrapping at 32 bits.</summary>
     private static void Delta2DDecode(Span<int> values, int rowLength)
     {
-        for (var i = rowLength; i < values.Length; i++) values[i] += values[i - rowLength];
+        for (var row = rowLength; row + rowLength <= values.Length; row += rowLength)
+        {
+            var prev = values.Slice(row - rowLength, rowLength);
+            var cur = values.Slice(row, rowLength);
+            var i = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                var w = Vector<int>.Count;
+                for (; i + w <= rowLength; i += w)
+                    (new Vector<int>(cur[i..]) + new Vector<int>(prev[i..])).CopyTo(cur[i..]);
+            }
+            for (; i < rowLength; i++) cur[i] += prev[i];
+        }
     }
 
     /// <summary>
@@ -142,7 +154,39 @@ internal readonly struct PforDelta2D(float scale, float add) : IChunkFormat<int>
     /// </summary>
     private static void Int32ToFloat(ReadOnlySpan<int> src, Span<float> dst, float scale, float add)
     {
-        for (var i = 0; i < src.Length; i++)
-            dst[i] = src[i] == int.MaxValue ? float.NaN : (float)src[i] / scale - add;
+        var i = 0;
+        ref var s = ref MemoryMarshal.GetReference(src);
+        ref var d = ref MemoryMarshal.GetReference(dst);
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var vScale = Vector256.Create(scale);
+            var vAdd = Vector256.Create(add);
+            var nan = Vector256.Create(float.NaN);
+            var missing = Vector256.Create(int.MaxValue);
+            for (; i + 8 <= src.Length; i += 8)
+            {
+                var v = Vector256.LoadUnsafe(ref s, (nuint)i);
+                var f = Vector256.ConvertToSingle(v) / vScale - vAdd;
+                Vector256.ConditionalSelect(Vector256.Equals(v, missing).AsSingle(), nan, f).StoreUnsafe(ref d, (nuint)i);
+            }
+        }
+        else if (Vector128.IsHardwareAccelerated)
+        {
+            var vScale = Vector128.Create(scale);
+            var vAdd = Vector128.Create(add);
+            var nan = Vector128.Create(float.NaN);
+            var missing = Vector128.Create(int.MaxValue);
+            for (; i + 4 <= src.Length; i += 4)
+            {
+                var v = Vector128.LoadUnsafe(ref s, (nuint)i);
+                var f = Vector128.ConvertToSingle(v) / vScale - vAdd;
+                Vector128.ConditionalSelect(Vector128.Equals(v, missing).AsSingle(), nan, f).StoreUnsafe(ref d, (nuint)i);
+            }
+        }
+        for (; i < src.Length; i++)
+        {
+            var v = Unsafe.Add(ref s, i);
+            Unsafe.Add(ref d, i) = v == int.MaxValue ? float.NaN : (float)v / scale - add;
+        }
     }
 }

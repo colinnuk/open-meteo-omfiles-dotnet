@@ -76,6 +76,8 @@ layout logic) is a C# translation of that C code, and its behaviour is checked a
 - During development the reader was compared bit-for-bit with the C library on ~337 million values from v3 spatial
   files and a legacy v2 file. For `FPX_XOR2D`, that was both arrays of the live ICON coordinates file (5.9 million
   values).
+  `PFOR_DELTA2D` was compared in the same way with omfiles 1.2.0, the official Python library, on two whole live PM10
+  arrays: one from CAMS Europe and one from CAMS Global (699,900 values in total).
 - The tests pin golden checksums recorded from those verified regions, using a 1.5 MB CAMS Europe file committed under
   [`tests/OpenMeteo.OmFiles.Tests/TestData`](https://github.com/colinnuk/open-meteo-omfiles-dotnet/tree/main/tests/OpenMeteo.OmFiles.Tests/TestData).
 

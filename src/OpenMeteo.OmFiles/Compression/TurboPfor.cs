@@ -246,10 +246,36 @@ internal static class TurboPfor
         {
             var block = values.Slice(done, Math.Min(BlockSize, values.Length - done));
             DecodeBlock32(ref rest, block, exceptions);
-            for (var i = 0; i < block.Length; i++)
-                block[i] = previous += (block[i] >> 1) ^ (0 - (block[i] & 1));
+            previous = ZigzagDeltaInPlace(block, previous);
         }
         return input.Length - rest.Length;
+    }
+
+    /// <summary>The 16-bit <see cref="ZigzagDeltaInPlace(Span{ushort}, ushort)"/> with 4 lanes of 32 bits, so the prefix sum takes 2 steps.</summary>
+    private static uint ZigzagDeltaInPlace(Span<uint> values, uint start)
+    {
+        var i = 0;
+        if (Sse2.IsSupported || AdvSimd.IsSupported)
+        {
+            ref var p = ref MemoryMarshal.GetReference(values);
+            var carry = Vector128.Create(start);
+            var one = Vector128<uint>.One;
+            for (; i + 4 <= values.Length; i += 4)
+            {
+                var z = Vector128.LoadUnsafe(ref p, (nuint)i);
+                var x = Vector128.ShiftRightLogical(z, 1) ^ (Vector128<uint>.Zero - (z & one));
+                // ShiftLanesUp counts 16-bit lanes
+                x += ShiftLanesUp(x.AsUInt16(), 2).AsUInt32();
+                x += ShiftLanesUp(x.AsUInt16(), 4).AsUInt32();
+                x += carry;
+                x.StoreUnsafe(ref p, (nuint)i);
+                carry = Vector128.Shuffle(x, Vector128.Create(3u, 3, 3, 3));
+            }
+            start = carry.GetElement(0);
+        }
+        for (; i < values.Length; i++)
+            values[i] = start += (values[i] >> 1) ^ (0 - (values[i] & 1));
+        return start;
     }
 
     /// <summary>The stream's first value, once it has passed the checks of seed() in om_compression.c.</summary>
